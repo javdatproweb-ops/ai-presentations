@@ -27,12 +27,12 @@
 ---
 
 ## Этап 3: Серверная AI-архитектура (Gemini Hydrogen + Groq), Fallback и генератор стилей
-- [ ] 3.1 Реализовать серверный адаптер Google Gemini (`src/server/ai/geminiProvider.ts`) с приоритетом `GEMINI_MODEL=gemini-4-hydrogen` и автоматическим переключением на `gemini-3.1-flash-lite` и `gemini-3.5-flash` при недоступности модели или превышении квот.
-- [ ] 3.2 Реализовать серверный адаптер Groq (`src/server/ai/groqProvider.ts`) для модели `openai/gpt-oss-120b` (`GROQ_BASE_URL`, `GROQ_API_KEY`).
-- [ ] 3.3 Собрать единый AI-оркестратор (`src/server/ai/router.ts`) с автоматическим межпровайдерским fallback (Gemini ↔ Groq), валидацией ответов через `Zod` и эндпоинтом `/api/ai/status`.
-- [ ] 3.4 Добавить в UI переключатель активной модели («Авто», «Gemini 4 Hydrogen», «Gemini 3.1 Flash Lite», «Gemini 3.5 Flash», «Groq GPT-OSS-120B») с индикацией фактически сработавшего провайдера.
-- [ ] 3.5 Реализовать генерацию пользовательских дизайн-стилей по текстовому промпту (`/api/ai/style`) с проверкой контрастности WCAG AA, предпросмотром, сохранением в SQLite и удалением.
-- [ ] 3.6 Выполнить `npm run lint`, `npm run typecheck`, `npm run build`, сделать коммит Этапа 3 и пуш в GitHub.
+- [x] 3.1 Реализовать серверный адаптер Google Gemini (`src/server/ai/geminiProvider.ts`) с приоритетом `GEMINI_MODEL=gemini-4-hydrogen` и автоматическим переключением на `gemini-3.1-flash-lite` и `gemini-3.5-flash` при недоступности модели или превышении квот.
+- [x] 3.2 Реализовать серверный адаптер Groq (`src/server/ai/groqProvider.ts`) для модели `openai/gpt-oss-120b` (`GROQ_BASE_URL`, `GROQ_API_KEY`).
+- [x] 3.3 Собрать единый AI-оркестратор (`src/server/ai/router.ts`) с автоматическим межпровайдерским fallback (Gemini ↔ Groq), валидацией ответов через `Zod` и эндпоинтом `/api/ai/status`.
+- [x] 3.4 Добавить в UI переключатель активной модели («Авто», «Gemini 4 Hydrogen», «Gemini 3.1 Flash Lite», «Gemini 3.5 Flash», «Groq GPT-OSS-120B») с индикацией фактически сработавшего провайдера.
+- [x] 3.5 Реализовать генерацию пользовательских дизайн-стилей по текстовому промпту (`/api/ai/style`) с проверкой контрастности WCAG AA, предпросмотром, сохранением в SQLite и удалением.
+- [x] 3.6 Выполнить `npm run lint`, `npm run typecheck`, `npm run build`, сделать коммит Этапа 3 и пуш в GitHub.
 
 ---
 

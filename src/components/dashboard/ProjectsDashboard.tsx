@@ -16,6 +16,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -24,9 +25,12 @@ import {
   getThemeById,
 } from "@/lib/themes/builtinThemes";
 import { SlidePreviewSurface } from "@/components/slides/SlidePreviewSurface";
+import { ModelSelectorDropdown } from "@/components/ai/ModelSelectorDropdown";
+import { CustomStyleModal } from "@/components/themes/CustomStyleModal";
 import { cacheDeckLocally, removeCachedDeck } from "@/lib/clientCache";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import type {
+  DesignThemeTokens,
   PresentationDocument,
   ProjectSummary,
   Slide,
@@ -34,6 +38,7 @@ import type {
 
 interface ProjectsDashboardProps {
   initialProjects: ProjectSummary[];
+  initialCustomThemes: DesignThemeTokens[];
 }
 
 type SortOption = "updated" | "title" | "slides";
@@ -59,28 +64,39 @@ const FALLBACK_PREVIEW_SLIDE: Slide = {
   ],
 };
 
-export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
+export function ProjectsDashboard({
+  initialProjects,
+  initialCustomThemes,
+}: ProjectsDashboardProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>(initialProjects);
+  const [customThemes, setCustomThemes] =
+    useState<DesignThemeTokens[]>(initialCustomThemes);
   const [searchQuery, setSearchQuery] = useState("");
   const [themeFilter, setThemeFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<SortOption>("updated");
 
-  // Modal state for creating a new presentation
+  // Модальные окна
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isStyleModalOpen, setIsStyleModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newThemeId, setNewThemeId] = useState<string>(DEFAULT_THEME_ID);
   const [newSlideCount, setNewSlideCount] = useState<number>(6);
   const [isCreating, setIsCreating] = useState(false);
 
-  // Inline rename & delete confirmation state
+  // Переименование и удаление
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const allThemes = useMemo(
+    () => [...BUILTIN_THEMES, ...customThemes],
+    [customThemes]
+  );
 
   const showNotice = (msg: string) => {
     setStatusNotice(msg);
@@ -268,6 +284,18 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
     }
   }
 
+  async function handleDeleteCustomThemeDirect(themeId: string) {
+    const res = await fetch(`/api/styles?id=${encodeURIComponent(themeId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setCustomThemes((prev) => prev.filter((t) => t.id !== themeId));
+      if (themeFilter === themeId) setThemeFilter("all");
+      if (newThemeId === themeId) setNewThemeId(DEFAULT_THEME_ID);
+      showNotice("Пользовательский стиль удалён");
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#F6F6F4] text-[#141413]">
       {/* Верхняя навигационная панель */}
@@ -292,7 +320,9 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ModelSelectorDropdown />
+
             <input
               ref={fileInputRef}
               type="file"
@@ -306,7 +336,7 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
               className="inline-flex items-center gap-2 rounded-lg border border-[#E3E2DD] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] transition hover:border-[#C8C6BE] hover:bg-[#F6F6F4]"
             >
               <FileUp className="h-4 w-4 text-[#5F5E5A]" />
-              <span className="hidden sm:inline">Загрузить проект</span>
+              <span className="hidden md:inline">Загрузить JSON</span>
             </button>
 
             <button
@@ -322,33 +352,52 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        {/* Витрина 5 встроенных дизайн-стилей */}
+        {/* Витрина 5 встроенных + пользовательских дизайн-стилей */}
         <section className="mb-10">
-          <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-2">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[14px] font-semibold tracking-tight text-[#141413]">
-                Быстрый старт по дизайн-системе
+                Дизайн-системы и стили оформления
               </h2>
               <p className="text-[12px] text-[#5F5E5A]">
-                Пять самостоятельных архитектурных стилей с собственной типографикой, сеткой и геометрией
+                5 встроенных архитектурных стилей + генерация авторских стилей по промпту
               </p>
             </div>
-            <span className="text-[12px] text-[#5F5E5A] tabular-nums">
-              5 встроенных стилей
-            </span>
+            <button
+              type="button"
+              onClick={() => setIsStyleModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141413] transition hover:border-[#141413]"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span>Создать стиль по промпту</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {BUILTIN_THEMES.map((theme) => (
-              <button
+            {allThemes.map((theme) => (
+              <div
                 key={theme.id}
-                type="button"
                 onClick={() => {
                   setNewThemeId(theme.id);
                   setIsCreateOpen(true);
                 }}
-                className="group flex flex-col justify-between rounded-xl border border-[#E3E2DD] bg-white p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[#141413] hover:shadow-sm"
+                className="group relative flex cursor-pointer flex-col justify-between rounded-xl border border-[#E3E2DD] bg-white p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[#141413] hover:shadow-sm"
               >
+                {!theme.isBuiltin && (
+                  <button
+                    type="button"
+                    aria-label={`Удалить пользовательский стиль ${theme.name}`}
+                    title="Удалить пользовательский стиль"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDeleteCustomThemeDirect(theme.id);
+                    }}
+                    className="absolute top-2.5 right-2.5 z-10 rounded-md bg-white/90 p-1 text-[#5F5E5A] shadow-xs transition hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
                 <div>
                   <div
                     className="mb-3 flex h-20 w-full flex-col justify-between overflow-hidden p-3"
@@ -370,7 +419,7 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
                           fontFamily: theme.typography.monoFontFamily,
                         }}
                       >
-                        01 / СЕТКА
+                        {theme.isBuiltin ? "01 / СЕТКА" : "AI / CUSTOM"}
                       </span>
                       <span
                         className="h-2 w-2"
@@ -394,10 +443,17 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
                     </div>
                   </div>
 
-                  <div className="text-[13px] font-semibold text-[#141413] group-hover:underline">
-                    {theme.name}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[13px] font-semibold text-[#141413] group-hover:underline">
+                      {theme.name}
+                    </span>
+                    {!theme.isBuiltin && (
+                      <span className="shrink-0 rounded bg-[#F6F6F4] px-1.5 py-0.5 text-[10px] font-medium text-[#5F5E5A]">
+                        AI
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#5F5E5A]">
+                  <div className="mt-0.5 line-clamp-1 text-[11px] text-[#5F5E5A]">
                     {theme.tagline}
                   </div>
                 </div>
@@ -406,7 +462,7 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
                   <span>Создать в стиле</span>
                   <Sparkles className="h-3.5 w-3.5 transition group-hover:text-[#141413]" />
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         </section>
@@ -441,8 +497,8 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
                 onChange={(e) => setThemeFilter(e.target.value)}
                 className="rounded-lg border border-[#E3E2DD] bg-white px-3 py-1.5 text-[13px] text-[#141413] outline-none transition focus:border-[#141413]"
               >
-                <option value="all">Все стили</option>
-                {BUILTIN_THEMES.map((t) => (
+                <option value="all">Все стили ({allThemes.length})</option>
+                {allThemes.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
@@ -491,7 +547,7 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
           ) : (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {filteredProjects.map((project) => {
-                const theme = getThemeById(project.themeId);
+                const theme = getThemeById(project.themeId, customThemes);
                 const isRenaming = renamingId === project.id;
                 const isConfirmingDelete = confirmDeleteId === project.id;
                 const isBusy = busyProjectId === project.id;
@@ -750,11 +806,23 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[13px] font-medium">
-                    Дизайн-стиль
-                  </label>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {BUILTIN_THEMES.map((theme) => {
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="text-[13px] font-medium">
+                      Дизайн-стиль ({allThemes.length})
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCreateOpen(false);
+                        setIsStyleModalOpen(true);
+                      }}
+                      className="text-[12px] font-medium text-[#0B57D0] hover:underline"
+                    >
+                      + Сгенерировать стиль по промпту
+                    </button>
+                  </div>
+                  <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {allThemes.map((theme) => {
                       const active = newThemeId === theme.id;
                       return (
                         <button
@@ -821,6 +889,27 @@ export function ProjectsDashboard({ initialProjects }: ProjectsDashboardProps) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* AI-студия пользовательских стилей */}
+      <CustomStyleModal
+        open={isStyleModalOpen}
+        onClose={() => setIsStyleModalOpen(false)}
+        customThemes={customThemes}
+        onStyleSaved={(saved) => {
+          setCustomThemes((prev) => [
+            saved,
+            ...prev.filter((item) => item.id !== saved.id),
+          ]);
+          setNewThemeId(saved.id);
+          showNotice(`Стиль «${saved.name}» сохранён в библиотеку`);
+        }}
+        onStyleDeleted={(deletedId) => {
+          setCustomThemes((prev) => prev.filter((item) => item.id !== deletedId));
+          if (themeFilter === deletedId) setThemeFilter("all");
+          if (newThemeId === deletedId) setNewThemeId(DEFAULT_THEME_ID);
+          showNotice("Стиль удалён");
+        }}
+      />
 
       {/* Уведомление об операциях */}
       <AnimatePresence>

@@ -177,3 +177,48 @@ export async function listCustomStyles(): Promise<DesignThemeTokens[]> {
   }
   return parsed;
 }
+
+export async function saveCustomStyle(
+  theme: DesignThemeTokens
+): Promise<DesignThemeTokens> {
+  const db = await ensureDatabaseReady();
+  const now = Date.now();
+  const normalized: DesignThemeTokens = {
+    ...theme,
+    isBuiltin: false,
+  };
+
+  await db
+    .insert(customStylesTable)
+    .values({
+      id: normalized.id,
+      name: normalized.name,
+      prompt: normalized.prompt || normalized.description,
+      tokensJson: JSON.stringify(normalized),
+      createdAt: now,
+    })
+    .onConflictDoUpdate({
+      target: customStylesTable.id,
+      set: {
+        name: normalized.name,
+        prompt: normalized.prompt || normalized.description,
+        tokensJson: JSON.stringify(normalized),
+      },
+    });
+
+  return normalized;
+}
+
+export async function deleteCustomStyleById(id: string): Promise<boolean> {
+  const db = await ensureDatabaseReady();
+  const existing = await db
+    .select({ id: customStylesTable.id })
+    .from(customStylesTable)
+    .where(eq(customStylesTable.id, id))
+    .limit(1);
+
+  if (existing.length === 0) return false;
+
+  await db.delete(customStylesTable).where(eq(customStylesTable.id, id));
+  return true;
+}

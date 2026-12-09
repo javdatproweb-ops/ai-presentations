@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { nanoid } from "nanoid";
 import {
@@ -13,28 +13,53 @@ import {
   Plus,
   Save,
   Trash2,
+  Wand2,
 } from "lucide-react";
-import { BUILTIN_THEMES, getThemeById } from "@/lib/themes/builtinThemes";
+import {
+  BUILTIN_THEMES,
+  DEFAULT_THEME_ID,
+  getThemeById,
+} from "@/lib/themes/builtinThemes";
 import { SlidePreviewSurface } from "@/components/slides/SlidePreviewSurface";
+import { ModelSelectorDropdown } from "@/components/ai/ModelSelectorDropdown";
+import { CustomStyleModal } from "@/components/themes/CustomStyleModal";
 import { cacheDeckLocally } from "@/lib/clientCache";
 import { cn } from "@/lib/utils";
-import type { PresentationDocument, Slide } from "@/types/presentation";
+import type {
+  DesignThemeTokens,
+  PresentationDocument,
+  Slide,
+} from "@/types/presentation";
 
 interface WorkspaceShellProps {
   initialProject: PresentationDocument;
+  initialCustomThemes: DesignThemeTokens[];
 }
 
-export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
+export function WorkspaceShell({
+  initialProject,
+  initialCustomThemes,
+}: WorkspaceShellProps) {
   const [doc, setDoc] = useState<PresentationDocument>(initialProject);
+  const [customThemes, setCustomThemes] =
+    useState<DesignThemeTokens[]>(initialCustomThemes);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [isStyleModalOpen, setIsStyleModalOpen] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty">(
     "saved"
   );
 
-  const activeTheme = getThemeById(
-    doc.themeId,
-    doc.customThemeTokens ? [doc.customThemeTokens] : []
-  );
+  const mergedCustomThemes = useMemo(() => {
+    if (
+      doc.customThemeTokens &&
+      !customThemes.some((t) => t.id === doc.customThemeTokens?.id)
+    ) {
+      return [doc.customThemeTokens, ...customThemes];
+    }
+    return customThemes;
+  }, [customThemes, doc.customThemeTokens]);
+
+  const activeTheme = getThemeById(doc.themeId, mergedCustomThemes);
   const safeIndex = Math.min(
     Math.max(0, activeSlideIndex),
     Math.max(0, doc.slides.length - 1)
@@ -86,9 +111,11 @@ export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
   }
 
   function handleThemeChange(themeId: string) {
+    const customMatch = mergedCustomThemes.find((t) => t.id === themeId);
     const updated: PresentationDocument = {
       ...doc,
       themeId,
+      customThemeTokens: customMatch,
       updatedAt: Date.now(),
     };
     setDoc(updated);
@@ -199,10 +226,10 @@ export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
                   (e.target as HTMLInputElement).blur();
                 }
               }}
-              className="min-w-[160px] max-w-md flex-1 truncate rounded-md border border-transparent px-2.5 py-1 text-[15px] font-semibold tracking-tight outline-none transition hover:border-[#E3E2DD] focus:border-[#141413] focus:bg-white"
+              className="min-w-[140px] max-w-sm flex-1 truncate rounded-md border border-transparent px-2.5 py-1 text-[15px] font-semibold tracking-tight outline-none transition hover:border-[#E3E2DD] focus:border-[#141413] focus:bg-white"
             />
 
-            <span className="hidden items-center gap-1.5 text-[12px] text-[#5F5E5A] md:inline-flex">
+            <span className="hidden items-center gap-1.5 text-[12px] text-[#5F5E5A] xl:inline-flex">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               {saveState === "saving"
                 ? "Сохранение..."
@@ -212,22 +239,44 @@ export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ModelSelectorDropdown />
+
             <div className="flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-[#F6F6F4] px-2.5 py-1.5 text-[12px]">
               <Palette className="h-3.5 w-3.5 text-[#5F5E5A]" />
               <select
                 aria-label="Стиль презентации"
                 value={doc.themeId}
                 onChange={(e) => handleThemeChange(e.target.value)}
-                className="bg-transparent font-medium text-[#141413] outline-none"
+                className="max-w-[155px] bg-transparent font-medium text-[#141413] outline-none"
               >
-                {BUILTIN_THEMES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
+                <optgroup label="Встроенные стили (5)">
+                  {BUILTIN_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+                {mergedCustomThemes.length > 0 && (
+                  <optgroup label="Пользовательские AI-стили">
+                    {mergedCustomThemes.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setIsStyleModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141413] transition hover:border-[#141413]"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">AI-стиль</span>
+            </button>
 
             <button
               type="button"
@@ -333,7 +382,7 @@ export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
                 type="button"
                 disabled={safeIndex === 0}
                 onClick={() => setActiveSlideIndex((i) => Math.max(0, i - 1))}
-                className="rounded-md border border-[#E3E2DD] p-1.5 disabled:opacity-40 hover:bg-[#F6F6F4]"
+                className="rounded-md border border-[#E3E2DD] p-1.5 hover:bg-[#F6F6F4] disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -348,7 +397,7 @@ export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
                     Math.min(doc.slides.length - 1, i + 1)
                   )
                 }
-                className="rounded-md border border-[#E3E2DD] p-1.5 disabled:opacity-40 hover:bg-[#F6F6F4]"
+                className="rounded-md border border-[#E3E2DD] p-1.5 hover:bg-[#F6F6F4] disabled:opacity-40"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -370,6 +419,43 @@ export function WorkspaceShell({ initialProject }: WorkspaceShellProps) {
           </div>
         </main>
       </div>
+
+      {/* AI-студия пользовательских стилей с живым превью текущего слайда */}
+      <CustomStyleModal
+        open={isStyleModalOpen}
+        onClose={() => setIsStyleModalOpen(false)}
+        customThemes={mergedCustomThemes}
+        previewSlide={activeSlide}
+        onStyleSaved={(saved) => {
+          setCustomThemes((prev) => [
+            saved,
+            ...prev.filter((item) => item.id !== saved.id),
+          ]);
+        }}
+        onStyleDeleted={(deletedId) => {
+          setCustomThemes((prev) => prev.filter((item) => item.id !== deletedId));
+          if (doc.themeId === deletedId) {
+            const fallbackDoc: PresentationDocument = {
+              ...doc,
+              themeId: DEFAULT_THEME_ID,
+              customThemeTokens: undefined,
+              updatedAt: Date.now(),
+            };
+            setDoc(fallbackDoc);
+            void persistDocument(fallbackDoc);
+          }
+        }}
+        onStyleApply={(appliedTheme) => {
+          const nextDoc: PresentationDocument = {
+            ...doc,
+            themeId: appliedTheme.id,
+            customThemeTokens: appliedTheme,
+            updatedAt: Date.now(),
+          };
+          setDoc(nextDoc);
+          void persistDocument(nextDoc);
+        }}
+      />
     </div>
   );
 }

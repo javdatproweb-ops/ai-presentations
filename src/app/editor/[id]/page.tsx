@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getProjectById } from "@/server/db/repository";
+import { getProjectById, listCustomStyles } from "@/server/db/repository";
 import { WorkspaceShell } from "@/components/editor/WorkspaceShell";
 
 export const dynamic = "force-dynamic";
@@ -10,11 +10,19 @@ interface EditorPageProps {
 
 export default async function EditorPage({ params }: EditorPageProps) {
   const { id } = await params;
-  const project = await getProjectById(id);
+  const [project, customStyles] = await Promise.all([
+    getProjectById(id),
+    listCustomStyles(),
+  ]);
 
   if (!project) {
     notFound();
   }
 
-  return <WorkspaceShell initialProject={project} />;
+  return (
+    <WorkspaceShell
+      initialProject={project}
+      initialCustomThemes={customStyles}
+    />
+  );
 }
