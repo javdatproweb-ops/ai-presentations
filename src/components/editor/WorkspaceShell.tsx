@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import { nanoid } from "nanoid";
 import {
   ArrowLeft,
@@ -9,9 +10,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Loader2,
   Palette,
   Plus,
   Save,
+  Sparkles,
+  Square,
   Trash2,
   Wand2,
 } from "lucide-react";
@@ -23,7 +27,14 @@ import {
 import { SlidePreviewSurface } from "@/components/slides/SlidePreviewSurface";
 import { ModelSelectorDropdown } from "@/components/ai/ModelSelectorDropdown";
 import { CustomStyleModal } from "@/components/themes/CustomStyleModal";
+import { GenerationWizardModal } from "@/components/dashboard/GenerationWizardModal";
 import { cacheDeckLocally } from "@/lib/clientCache";
+import {
+  consumePendingStreamJob,
+  streamDeckGeneration,
+  type StreamGenerationJob,
+} from "@/lib/sseClient";
+import { useAiPreferencesStore } from "@/store/useAiPreferencesStore";
 import { cn } from "@/lib/utils";
 import type {
   DesignThemeTokens,
@@ -40,14 +51,28 @@ export function WorkspaceShell({
   initialProject,
   initialCustomThemes,
 }: WorkspaceShellProps) {
+  const { recordExecution } = useAiPreferencesStore();
   const [doc, setDoc] = useState<PresentationDocument>(initialProject);
   const [customThemes, setCustomThemes] =
     useState<DesignThemeTokens[]>(initialCustomThemes);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [isStyleModalOpen, setIsStyleModalOpen] = useState(false);
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty">(
     "saved"
   );
+
+  // Потоковая SSE-генерация
+  const [streamState, setStreamState] = useState<{
+    active: boolean;
+    plannedTotal: number;
+    receivedCount: number;
+    modelUsed?: string;
+    fallbackTriggered?: boolean;
+    overflowGuardHits: number;
+    error?: string;
+  } | null>(null);
+  const abortStreamRef = useRef<AbortController | null>(null);
 
   const mergedCustomThemes = useMemo(() => {
     if (
@@ -59,6 +84,11 @@ export function WorkspaceShell({
     return customThemes;
   }, [customThemes, doc.customThemeTokens]);
 
+  const allThemes = useMemo(
+    () => [...BUILTIN_THEMES, ...mergedCustomThemes],
+    [mergedCustomThemes]
+  );
+
   const activeTheme = getThemeById(doc.themeId, mergedCustomThemes);
   const safeIndex = Math.min(
     Math.max(0, activeSlideIndex),
@@ -69,6 +99,121 @@ export function WorkspaceShell({
   useEffect(() => {
     void cacheDeckLocally(doc);
   }, [doc]);
+
+  // Автозапуск SSE-потока, если проект только что создан через мастер генерации
+  useEffect(() => {
+    const job = consumePendingStreamJob(initialProject.id);
+    if (!job) return;
+
+    const controller = new AbortController();
+    abortStreamRef.current = controller;
+
+    async function executeJob(streamJob: StreamGenerationJob) {
+      setStreamState({
+        active: true,
+        plannedTotal: streamJob.slideCount,
+        receivedCount: 0,
+        overflowGuardHits: 0,
+      });
+
+      const incomingSlides: Slide[] = [];
+
+      try {
+        await streamDeckGeneration(
+          streamJob,
+          {
+            onOutline: ({ deckTitle, outline, aiMeta }) => {
+              recordExecution(aiMeta);
+              setStreamState((prev) => ({
+                active: true,
+                plannedTotal: outline.length,
+                receivedCount: prev?.receivedCount ?? 0,
+                modelUsed: aiMeta.modelUsed,
+                fallbackTriggered: aiMeta.fallbackTriggered,
+                overflowGuardHits: prev?.overflowGuardHits ?? 0,
+              }));
+              setDoc((prev) => ({
+                ...prev,
+                title: deckTitle,
+                themeId: streamJob.themeId,
+                sourceType: streamJob.sourceType,
+                processingMode: streamJob.processingMode,
+              }));
+            },
+            onSlide: ({ slide, overflowAdjusted }) => {
+              incomingSlides.push(slide);
+              const snapshot = [...incomingSlides];
+              setDoc((prev) => ({
+                ...prev,
+                slides: snapshot,
+                updatedAt: Date.now(),
+              }));
+              setActiveSlideIndex(snapshot.length - 1);
+              setStreamState((prev) => ({
+                active: true,
+                plannedTotal: Math.max(
+                  prev?.plannedTotal ?? snapshot.length,
+                  snapshot.length
+                ),
+                receivedCount: snapshot.length,
+                modelUsed: prev?.modelUsed,
+                fallbackTriggered: prev?.fallbackTriggered,
+                overflowGuardHits:
+                  (prev?.overflowGuardHits ?? 0) + (overflowAdjusted ? 1 : 0),
+              }));
+            },
+            onDone: ({ project, aiMeta }) => {
+              recordExecution(aiMeta);
+              setDoc(project);
+              setActiveSlideIndex(0);
+              setSaveState("saved");
+              setStreamState((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      active: false,
+                      receivedCount: project.slides.length,
+                      plannedTotal: project.slides.length,
+                    }
+                  : null
+              );
+            },
+            onError: (errMessage) => {
+              setStreamState((prev) =>
+                prev ? { ...prev, active: false, error: errMessage } : null
+              );
+            },
+          },
+          controller.signal
+        );
+      } catch (err) {
+        if (controller.signal.aborted) {
+          setStreamState((prev) =>
+            prev ? { ...prev, active: false } : null
+          );
+          return;
+        }
+        setStreamState((prev) =>
+          prev
+            ? {
+                ...prev,
+                active: false,
+                error:
+                  err instanceof Error
+                    ? err.message
+                    : "Поток генерации прерван",
+              }
+            : null
+        );
+      }
+    }
+
+    void executeJob(job);
+
+    return () => {
+      controller.abort();
+    };
+  }, [initialProject.id, recordExecution]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -242,6 +387,15 @@ export function WorkspaceShell({
           <div className="flex flex-wrap items-center gap-2">
             <ModelSelectorDropdown />
 
+            <button
+              type="button"
+              onClick={() => setIsWizardOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141413] transition hover:border-[#141413]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Новая генерация / Импорт</span>
+            </button>
+
             <div className="flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-[#F6F6F4] px-2.5 py-1.5 text-[12px]">
               <Palette className="h-3.5 w-3.5 text-[#5F5E5A]" />
               <select
@@ -258,7 +412,7 @@ export function WorkspaceShell({
                   ))}
                 </optgroup>
                 {mergedCustomThemes.length > 0 && (
-                  <optgroup label="Пользовательские AI-стили">
+                  <optgroup label="Пользовательские AI / PPTX стили">
                     {mergedCustomThemes.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
@@ -298,11 +452,58 @@ export function WorkspaceShell({
             </button>
           </div>
         </div>
+
+        {/* Полоса статуса потоковой SSE-генерации */}
+        <AnimatePresence>
+          {streamState && (streamState.active || streamState.error) && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden border-t border-[#E3E2DD] bg-[#141413] text-white"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-[12px] sm:px-6">
+                <div className="flex items-center gap-2.5">
+                  {streamState.active ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                  ) : null}
+                  <span className="font-medium">
+                    {streamState.error
+                      ? `Ошибка потока: ${streamState.error}`
+                      : `Потоковая генерация слайдов: ${streamState.receivedCount} из ${streamState.plannedTotal}`}
+                  </span>
+                  {streamState.modelUsed && (
+                    <span className="rounded bg-white/15 px-2 py-0.5 text-[11px]">
+                      {streamState.modelUsed}
+                      {streamState.fallbackTriggered ? " · Fallback" : ""}
+                    </span>
+                  )}
+                  {streamState.overflowGuardHits > 0 && (
+                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300">
+                      OverflowGuard: адаптировано {streamState.overflowGuardHits} сл.
+                    </span>
+                  )}
+                </div>
+
+                {streamState.active && (
+                  <button
+                    type="button"
+                    onClick={() => abortStreamRef.current?.abort()}
+                    className="inline-flex items-center gap-1 rounded bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25"
+                  >
+                    <Square className="h-3 w-3" />
+                    <span>Остановить</span>
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {/* Рабочая область: лента слайдов + центральный холст 1280x720 */}
       <div className="flex flex-1 flex-col lg:flex-row">
-        {/* Левая лента слайдов */}
+        {/* Левая лента слайдов с пружинной анимацией появления новых слайдов */}
         <aside className="flex w-full shrink-0 flex-row gap-3 overflow-x-auto border-b border-[#E3E2DD] bg-white p-3 lg:w-64 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0">
           <div className="hidden items-center justify-between px-1 pb-1 text-[12px] font-semibold text-[#5F5E5A] lg:flex">
             <span>Слайды ({doc.slides.length})</span>
@@ -319,8 +520,16 @@ export function WorkspaceShell({
           {doc.slides.map((slide, idx) => {
             const isSelected = idx === safeIndex;
             return (
-              <button
+              <motion.button
                 key={slide.id}
+                layout
+                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{
+                  type: "spring",
+                  stiffness: 360,
+                  damping: 28,
+                }}
                 type="button"
                 onClick={() => setActiveSlideIndex(idx)}
                 className={cn(
@@ -345,7 +554,7 @@ export function WorkspaceShell({
                     {slide.title}
                   </span>
                 </div>
-              </button>
+              </motion.button>
             );
           })}
 
@@ -359,11 +568,17 @@ export function WorkspaceShell({
           </button>
         </aside>
 
-        {/* Центральный масштабируемый холст 16:9 */}
+        {/* Центральный масштабируемый холст 16:9 с анимацией смены/появления слайда */}
         <main className="flex flex-1 flex-col items-center justify-between p-4 sm:p-8">
           <div className="flex w-full max-w-5xl flex-1 items-center justify-center">
             {activeSlide && (
-              <div className="w-full overflow-hidden rounded-xl border border-[#D8D7D2] bg-white shadow-lg">
+              <motion.div
+                key={activeSlide.id}
+                initial={{ opacity: 0, y: 10, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.22 }}
+                className="w-full overflow-hidden rounded-xl border border-[#D8D7D2] bg-white shadow-lg"
+              >
                 <SlidePreviewSurface
                   slide={activeSlide}
                   theme={activeTheme}
@@ -371,7 +586,7 @@ export function WorkspaceShell({
                   totalSlides={doc.slides.length}
                   deckTitle={doc.title}
                 />
-              </div>
+              </motion.div>
             )}
           </div>
 
@@ -419,6 +634,16 @@ export function WorkspaceShell({
           </div>
         </main>
       </div>
+
+      {/* Мастер потоковой генерации / импорта */}
+      <GenerationWizardModal
+        open={isWizardOpen}
+        initialTab="prompt"
+        initialThemeId={doc.themeId}
+        allThemes={allThemes}
+        onClose={() => setIsWizardOpen(false)}
+        onOpenCustomStyleStudio={() => setIsStyleModalOpen(true)}
+      />
 
       {/* AI-студия пользовательских стилей с живым превью текущего слайда */}
       <CustomStyleModal

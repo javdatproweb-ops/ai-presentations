@@ -27,8 +27,12 @@ import {
 import { SlidePreviewSurface } from "@/components/slides/SlidePreviewSurface";
 import { ModelSelectorDropdown } from "@/components/ai/ModelSelectorDropdown";
 import { CustomStyleModal } from "@/components/themes/CustomStyleModal";
+import {
+  GenerationWizardModal,
+  type WizardTab,
+} from "@/components/dashboard/GenerationWizardModal";
 import { cacheDeckLocally, removeCachedDeck } from "@/lib/clientCache";
-import { cn, formatRelativeDate } from "@/lib/utils";
+import { formatRelativeDate } from "@/lib/utils";
 import type {
   DesignThemeTokens,
   PresentationDocument,
@@ -79,12 +83,10 @@ export function ProjectsDashboard({
   const [sortBy, setSortBy] = useState<SortOption>("updated");
 
   // Модальные окна
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [wizardTab, setWizardTab] = useState<WizardTab>("prompt");
+  const [wizardThemeId, setWizardThemeId] = useState<string>(DEFAULT_THEME_ID);
   const [isStyleModalOpen, setIsStyleModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newThemeId, setNewThemeId] = useState<string>(DEFAULT_THEME_ID);
-  const [newSlideCount, setNewSlideCount] = useState<number>(6);
-  const [isCreating, setIsCreating] = useState(false);
 
   // Переименование и удаление
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -104,6 +106,12 @@ export function ProjectsDashboard({
       setStatusNotice((prev) => (prev === msg ? null : prev));
     }, 3000);
   };
+
+  function openWizard(tab: WizardTab, themeId = DEFAULT_THEME_ID) {
+    setWizardTab(tab);
+    setWizardThemeId(themeId);
+    setIsWizardOpen(true);
+  }
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -126,35 +134,6 @@ export function ProjectsDashboard({
     if (res.ok) {
       const data = (await res.json()) as { projects: ProjectSummary[] };
       setProjects(data.projects);
-    }
-  }
-
-  async function handleCreateProject(e: React.FormEvent) {
-    e.preventDefault();
-    if (isCreating) return;
-    setIsCreating(true);
-    try {
-      const res = await fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: newTitle.trim() || "Новая презентация",
-          themeId: newThemeId,
-          slideCount: newSlideCount,
-        }),
-      });
-      if (!res.ok) throw new Error("Ошибка создания");
-      const { project } = (await res.json()) as {
-        project: PresentationDocument;
-      };
-      await cacheDeckLocally(project);
-      setIsCreateOpen(false);
-      setNewTitle("");
-      router.push(`/editor/${project.id}`);
-    } catch {
-      showNotice("Не удалось создать презентацию");
-    } finally {
-      setIsCreating(false);
     }
   }
 
@@ -291,7 +270,7 @@ export function ProjectsDashboard({
     if (res.ok) {
       setCustomThemes((prev) => prev.filter((t) => t.id !== themeId));
       if (themeFilter === themeId) setThemeFilter("all");
-      if (newThemeId === themeId) setNewThemeId(DEFAULT_THEME_ID);
+      if (wizardThemeId === themeId) setWizardThemeId(DEFAULT_THEME_ID);
       showNotice("Пользовательский стиль удалён");
     }
   }
@@ -320,7 +299,7 @@ export function ProjectsDashboard({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <ModelSelectorDropdown />
 
             <input
@@ -330,18 +309,20 @@ export function ProjectsDashboard({
               className="hidden"
               onChange={handleImportJsonFile}
             />
+
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E3E2DD] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] transition hover:border-[#C8C6BE] hover:bg-[#F6F6F4]"
+              onClick={() => openWizard("import", wizardThemeId)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E3E2DD] bg-white px-3 py-2 text-[13px] font-medium text-[#141413] transition hover:border-[#C8C6BE] hover:bg-[#F6F6F4]"
             >
               <FileUp className="h-4 w-4 text-[#5F5E5A]" />
-              <span className="hidden md:inline">Загрузить JSON</span>
+              <span className="hidden md:inline">Импорт DOCX / PDF / PPTX</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setIsCreateOpen(true)}
+              data-testid="new-presentation-btn"
+              onClick={() => openWizard("prompt", wizardThemeId)}
               className="inline-flex items-center gap-2 rounded-lg bg-[#141413] px-4 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-800 active:scale-[0.99]"
             >
               <Plus className="h-4 w-4" />
@@ -363,24 +344,30 @@ export function ProjectsDashboard({
                 5 встроенных архитектурных стилей + генерация авторских стилей по промпту
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsStyleModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141413] transition hover:border-[#141413]"
-            >
-              <Wand2 className="h-3.5 w-3.5" />
-              <span>Создать стиль по промпту</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="rounded-lg border border-[#E3E2DD] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#5F5E5A] transition hover:border-[#141413] hover:text-[#141413]"
+              >
+                Загрузить JSON-копию
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsStyleModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141413] transition hover:border-[#141413]"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>Создать стиль по промпту</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {allThemes.map((theme) => (
               <div
                 key={theme.id}
-                onClick={() => {
-                  setNewThemeId(theme.id);
-                  setIsCreateOpen(true);
-                }}
+                onClick={() => openWizard("prompt", theme.id)}
                 className="group relative flex cursor-pointer flex-col justify-between rounded-xl border border-[#E3E2DD] bg-white p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[#141413] hover:shadow-sm"
               >
                 {!theme.isBuiltin && (
@@ -536,7 +523,7 @@ export function ProjectsDashboard({
                 onClick={() => {
                   setSearchQuery("");
                   setThemeFilter("all");
-                  setIsCreateOpen(true);
+                  openWizard("prompt", DEFAULT_THEME_ID);
                 }}
                 className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#141413] px-4 py-2 text-[13px] font-medium text-white hover:bg-zinc-800"
               >
@@ -733,162 +720,16 @@ export function ProjectsDashboard({
         </section>
       </main>
 
-      {/* Модальное окно создания новой презентации */}
-      <AnimatePresence>
-        {isCreateOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.97, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 8 }}
-              transition={{ duration: 0.16 }}
-              className="w-full max-w-xl rounded-2xl border border-[#E3E2DD] bg-white p-6 shadow-xl"
-            >
-              <div className="flex items-center justify-between border-b border-[#EFEFED] pb-4">
-                <div>
-                  <h2 className="text-[18px] font-semibold tracking-tight">
-                    Новая презентация
-                  </h2>
-                  <p className="text-[12px] text-[#5F5E5A]">
-                    Выберите тему оформления и стартовое количество слайдов (3–20)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Закрыть"
-                  onClick={() => setIsCreateOpen(false)}
-                  className="rounded-lg p-1.5 text-[#5F5E5A] hover:bg-[#F6F6F4] hover:text-[#141413]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateProject} className="mt-5 space-y-5">
-                <div>
-                  <label className="mb-1.5 block text-[13px] font-medium">
-                    Название проекта
-                  </label>
-                  <input
-                    type="text"
-                    autoFocus
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Например: Продуктовая стратегия на 2027 год"
-                    className="w-full rounded-lg border border-[#E3E2DD] px-3.5 py-2 text-[14px] outline-none focus:border-[#141413]"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-[13px]">
-                    <label className="font-medium">Количество слайдов</label>
-                    <span className="rounded bg-[#F6F6F4] px-2 py-0.5 font-semibold tabular-nums">
-                      {newSlideCount} слайдов
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={3}
-                    max={20}
-                    value={newSlideCount}
-                    onChange={(e) => setNewSlideCount(Number(e.target.value))}
-                    className="w-full accent-[#141413]"
-                  />
-                  <div className="flex justify-between text-[11px] text-[#5F5E5A] tabular-nums">
-                    <span>3 мин.</span>
-                    <span>10</span>
-                    <span>20 макс.</span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <label className="text-[13px] font-medium">
-                      Дизайн-стиль ({allThemes.length})
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsCreateOpen(false);
-                        setIsStyleModalOpen(true);
-                      }}
-                      className="text-[12px] font-medium text-[#0B57D0] hover:underline"
-                    >
-                      + Сгенерировать стиль по промпту
-                    </button>
-                  </div>
-                  <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                    {allThemes.map((theme) => {
-                      const active = newThemeId === theme.id;
-                      return (
-                        <button
-                          key={theme.id}
-                          type="button"
-                          onClick={() => setNewThemeId(theme.id)}
-                          className={cn(
-                            "flex items-center gap-3 rounded-xl border p-3 text-left transition",
-                            active
-                              ? "border-[#141413] bg-[#F6F6F4] ring-1 ring-[#141413]"
-                              : "border-[#E3E2DD] hover:border-[#C8C6BE]"
-                          )}
-                        >
-                          <div
-                            className="flex h-9 w-9 shrink-0 items-center justify-center text-[12px] font-bold"
-                            style={{
-                              backgroundColor: theme.colors.canvasBg,
-                              color: theme.colors.textPrimary,
-                              border: `1.5px solid ${theme.colors.accentPrimary}`,
-                              borderRadius: Math.min(
-                                8,
-                                theme.geometry.cardRadius
-                              ),
-                              fontFamily: theme.typography.headingFontFamily,
-                            }}
-                          >
-                            Aa
-                          </div>
-                          <div className="min-w-0">
-                            <div className="truncate text-[13px] font-semibold">
-                              {theme.name}
-                            </div>
-                            <div className="truncate text-[11px] text-[#5F5E5A]">
-                              {theme.tagline}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 border-t border-[#EFEFED] pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setIsCreateOpen(false)}
-                    className="rounded-lg border border-[#E3E2DD] px-4 py-2 text-[13px] font-medium text-[#5F5E5A] hover:bg-[#F6F6F4]"
-                  >
-                    Отмена
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isCreating}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#141413] px-5 py-2 text-[13px] font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>
-                      {isCreating ? "Создание..." : "Создать и открыть"}
-                    </span>
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Мастер потоковой AI-генерации и импорта DOCX/PDF/PPTX */}
+      <GenerationWizardModal
+        key={`${wizardTab}-${wizardThemeId}-${String(isWizardOpen)}`}
+        open={isWizardOpen}
+        initialTab={wizardTab}
+        initialThemeId={wizardThemeId}
+        allThemes={allThemes}
+        onClose={() => setIsWizardOpen(false)}
+        onOpenCustomStyleStudio={() => setIsStyleModalOpen(true)}
+      />
 
       {/* AI-студия пользовательских стилей */}
       <CustomStyleModal
@@ -900,13 +741,13 @@ export function ProjectsDashboard({
             saved,
             ...prev.filter((item) => item.id !== saved.id),
           ]);
-          setNewThemeId(saved.id);
+          setWizardThemeId(saved.id);
           showNotice(`Стиль «${saved.name}» сохранён в библиотеку`);
         }}
         onStyleDeleted={(deletedId) => {
           setCustomThemes((prev) => prev.filter((item) => item.id !== deletedId));
           if (themeFilter === deletedId) setThemeFilter("all");
-          if (newThemeId === deletedId) setNewThemeId(DEFAULT_THEME_ID);
+          if (wizardThemeId === deletedId) setWizardThemeId(DEFAULT_THEME_ID);
           showNotice("Стиль удалён");
         }}
       />

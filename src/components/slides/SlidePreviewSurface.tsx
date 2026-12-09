@@ -647,7 +647,8 @@ export function SlidePreviewSurface({
           transform: `scale(${scale})`,
         }}
       >
-        {renderThemeChrome(theme, slide, slideIndex, totalSlides, deckTitle)}
+        {slide.layoutId !== "freeform" &&
+          renderThemeChrome(theme, slide, slideIndex, totalSlides, deckTitle)}
 
         {slide.elements.map((el) => (
           <div
