@@ -18,11 +18,11 @@
 ---
 
 ## Этап 2: Каркас Next.js (App Router), база SQLite, дизайн-система и управление проектами
-- [ ] 2.1 Инициализировать Next.js (App Router, TypeScript, Tailwind CSS v4, ESLint), установить базовые пакеты (`better-sqlite3`, `drizzle-orm`, `zustand`, `idb-keyval`, `motion`, `lucide-react`, `zod`, `nanoid`) и создать `.env.example`.
-- [ ] 2.2 Настроить локальную БД SQLite (`src/server/db/`) с таблицами `presentations` и `custom_styles`, а также API-маршруты `/api/projects` и `/api/projects/[id]`.
-- [ ] 2.3 Описать единую TypeScript-модель презентации (`PresentationDocument`, `Slide`, `SlideElement` в сетке `1280×720`) и реализовать 5 полноценных встроенных дизайн-стилей (`Swiss Editorial`, `Executive Keynote`, `Financial Terminal`, `Editorial Serif`, `Bauhaus Construct`) с кириллическими шрифтами, разной композицией и геометрией.
-- [ ] 2.4 Собрать адаптивную главную страницу (`/`) со списком всех презентаций, живыми мини-превью первых слайдов, поиском, созданием нового проекта, переименованием, дублированием, сохранением и удалением.
-- [ ] 2.5 Выполнить `npm run lint`, `npm run typecheck`, `npm run build`, сделать коммит Этапа 2 и пуш в GitHub.
+- [x] 2.1 Инициализировать Next.js (App Router, TypeScript, Tailwind CSS v4, ESLint), установить базовые пакеты (`@libsql/client`, `drizzle-orm`, `zustand`, `idb-keyval`, `framer-motion`, `lucide-react`, `zod`, `nanoid`) и создать `.env.example`.
+- [x] 2.2 Настроить локальную БД SQLite (`src/server/db/`) с таблицами `presentations` и `custom_styles`, а также API-маршруты `/api/projects` и `/api/projects/[id]`.
+- [x] 2.3 Описать единую TypeScript-модель презентации (`PresentationDocument`, `Slide`, `SlideElement` в сетке `1280×720`) и реализовать 5 полноценных встроенных дизайн-стилей (`Swiss Editorial`, `Executive Keynote`, `Financial Terminal`, `Editorial Serif`, `Bauhaus Construct`) с кириллическими шрифтами, разной композицией и геометрией.
+- [x] 2.4 Собрать адаптивную главную страницу (`/`) со списком всех презентаций, живыми мини-превью первых слайдов, поиском, созданием нового проекта, переименованием, дублированием, сохранением и удалением.
+- [x] 2.5 Выполнить `npm run lint`, `npm run typecheck`, `npm run build`, сделать коммит Этапа 2 и пуш в GitHub.
 
 ---
 

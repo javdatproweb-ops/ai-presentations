@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+:root {
+  --app-bg: #F6F6F4;
+  --app-surface: #FFFFFF;
+  --app-surface-subtle: #EFEFED;
+  --app-ink: #141413;
+  --app-ink-muted: #5F5E5A;
+  --app-border: #E3E2DD;
+  --app-border-strong: #C8C6BE;
+  --app-accent: #18181B;
+  --app-accent-blue: #0B57D0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--app-bg);
+  color: var(--app-ink);
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Строгий запрет некорректных переносов слов внутри слайдов */
+.slide-typography {
+  hyphens: none;
+  -webkit-hyphens: none;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
