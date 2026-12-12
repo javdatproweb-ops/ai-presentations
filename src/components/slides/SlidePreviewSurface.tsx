@@ -4,14 +4,16 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
-  type ChartElement,
   type DesignThemeTokens,
-  type DiagramElement,
   type Slide,
   type SlideElement,
-  type TableElement,
   type TextElement,
 } from "@/types/presentation";
+import { ChartElementRenderer } from "@/components/elements/ChartElementRenderer";
+import { TableElementRenderer } from "@/components/elements/TableElementRenderer";
+import { DiagramElementRenderer } from "@/components/elements/DiagramElementRenderer";
+import { ImageElementRenderer } from "@/components/elements/ImageElementRenderer";
+import { cn } from "@/lib/utils";
 
 interface SlidePreviewSurfaceProps {
   slide: Slide;
@@ -20,6 +22,9 @@ interface SlidePreviewSurfaceProps {
   totalSlides?: number;
   deckTitle?: string;
   className?: string;
+  interactive?: boolean;
+  selectedElementId?: string | null;
+  onSelectElement?: (elementId: string | null) => void;
 }
 
 function toRoman(num: number): string {
@@ -41,7 +46,7 @@ function toRoman(num: number): string {
   return out;
 }
 
-function renderThemeChrome(
+export function renderThemeChrome(
   theme: DesignThemeTokens,
   slide: Slide,
   slideIndex: number,
@@ -138,29 +143,27 @@ function renderThemeChrome(
 
     case "editorial-rules":
       return (
-        <>
-          <div className="pointer-events-none absolute inset-x-14 top-10">
-            <div
-              className="flex items-center justify-between pb-2 text-[12px] tracking-[0.16em] uppercase"
-              style={{
-                color: theme.colors.accentPrimary,
-                fontFamily: theme.typography.bodyFontFamily,
-              }}
-            >
-              <span>{tag}</span>
-              <span style={{ fontFamily: theme.typography.headingFontFamily }}>
-                {toRoman(slideIndex + 1)}
-              </span>
-            </div>
-            <div
-              style={{
-                borderTop: `2px solid ${theme.colors.borderStrong}`,
-                borderBottom: `1px solid ${theme.colors.borderColor}`,
-                height: 5,
-              }}
-            />
+        <div className="pointer-events-none absolute inset-x-14 top-10">
+          <div
+            className="flex items-center justify-between pb-2 text-[12px] tracking-[0.16em] uppercase"
+            style={{
+              color: theme.colors.accentPrimary,
+              fontFamily: theme.typography.bodyFontFamily,
+            }}
+          >
+            <span>{tag}</span>
+            <span style={{ fontFamily: theme.typography.headingFontFamily }}>
+              {toRoman(slideIndex + 1)}
+            </span>
           </div>
-        </>
+          <div
+            style={{
+              borderTop: `2px solid ${theme.colors.borderStrong}`,
+              borderBottom: `1px solid ${theme.colors.borderColor}`,
+              height: 5,
+            }}
+          />
+        </div>
       );
 
     case "bauhaus-frame":
@@ -211,244 +214,7 @@ function renderThemeChrome(
   }
 }
 
-function VectorChartPreview({
-  el,
-  theme,
-}: {
-  el: ChartElement;
-  theme: DesignThemeTokens;
-}) {
-  const cardShadow =
-    theme.geometry.cardShadow === "hard-offset"
-      ? `4px 4px 0px ${theme.colors.borderStrong}`
-      : theme.geometry.cardShadow === "soft"
-      ? "0 8px 24px rgba(15, 23, 42, 0.05)"
-      : "none";
-
-  const allValues = el.series.flatMap((s) => s.values);
-  const maxVal = Math.max(1, ...allValues);
-
-  return (
-    <div
-      className="flex h-full w-full flex-col justify-between p-6"
-      style={{
-        backgroundColor: theme.colors.surfaceBg,
-        borderRadius: theme.geometry.cardRadius,
-        border: `${theme.geometry.cardBorderWidth}px solid ${
-          theme.geometry.cardBorderWidth > 1
-            ? theme.colors.borderStrong
-            : theme.colors.borderColor
-        }`,
-        boxShadow: cardShadow,
-      }}
-    >
-      <div className="flex items-center justify-between gap-4">
-        <span
-          className="text-[17px] font-semibold"
-          style={{
-            color: theme.colors.textPrimary,
-            fontFamily: theme.typography.headingFontFamily,
-          }}
-        >
-          {el.title}
-        </span>
-        {el.showLegend && (
-          <div className="flex items-center gap-4">
-            {el.series.map((s, idx) => {
-              const color =
-                s.color ||
-                theme.colors.chartPalette[idx % theme.colors.chartPalette.length];
-              return (
-                <div key={s.id} className="flex items-center gap-1.5 text-[13px]">
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-xs"
-                    style={{ backgroundColor: color }}
-                  />
-                  <span style={{ color: theme.colors.textSecondary }}>
-                    {s.name}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <div className="relative mt-4 flex flex-1 items-end gap-6 pt-4 pb-2">
-        {el.categories.map((cat, catIdx) => (
-          <div
-            key={`${cat}-${catIdx}`}
-            className="flex h-full flex-1 flex-col justify-end"
-          >
-            <div className="flex flex-1 items-end justify-center gap-2">
-              {el.series.map((seriesItem, sIdx) => {
-                const rawVal = seriesItem.values[catIdx] ?? 0;
-                const heightPct = Math.max(6, Math.round((rawVal / maxVal) * 100));
-                const barColor =
-                  seriesItem.color ||
-                  theme.colors.chartPalette[
-                    sIdx % theme.colors.chartPalette.length
-                  ];
-                return (
-                  <div
-                    key={seriesItem.id}
-                    className="flex h-full flex-1 flex-col items-center justify-end"
-                  >
-                    <span
-                      className="mb-1 text-[12px] font-medium tabular-nums"
-                      style={{ color: theme.colors.textMuted }}
-                    >
-                      {rawVal}
-                    </span>
-                    <div
-                      className="w-full max-w-[44px]"
-                      style={{
-                        height: `${heightPct}%`,
-                        backgroundColor: barColor,
-                        borderRadius:
-                          theme.geometry.cardRadius > 6 ? "6px 6px 0 0" : 0,
-                      }}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-            <div
-              className="mt-2 pt-2 text-center text-[13px] font-medium"
-              style={{
-                borderTop: `1px solid ${theme.colors.borderColor}`,
-                color: theme.colors.textSecondary,
-              }}
-            >
-              {cat}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TablePreview({
-  el,
-  theme,
-}: {
-  el: TableElement;
-  theme: DesignThemeTokens;
-}) {
-  return (
-    <div
-      className="h-full w-full overflow-hidden"
-      style={{
-        backgroundColor: theme.colors.surfaceBg,
-        borderRadius: theme.geometry.cardRadius,
-        border: `${theme.geometry.cardBorderWidth}px solid ${theme.colors.borderColor}`,
-      }}
-    >
-      <table className="h-full w-full border-collapse text-left text-[16px]">
-        <thead>
-          <tr
-            style={{
-              backgroundColor: el.highlightHeader
-                ? theme.colors.surfaceAltBg
-                : "transparent",
-              borderBottom: `1px solid ${theme.colors.borderStrong}`,
-            }}
-          >
-            {el.headers.map((h, i) => (
-              <th
-                key={i}
-                className="px-4 py-3 font-semibold"
-                style={{ color: theme.colors.textPrimary }}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {el.rows.map((row, rIdx) => (
-            <tr
-              key={rIdx}
-              style={{
-                backgroundColor:
-                  el.zebra && rIdx % 2 === 1
-                    ? theme.colors.surfaceAltBg
-                    : "transparent",
-                borderBottom: `1px solid ${theme.colors.borderColor}`,
-              }}
-            >
-              {row.map((cell, cIdx) => (
-                <td
-                  key={cIdx}
-                  className="px-4 py-2.5 tabular-nums"
-                  style={{ color: theme.colors.textSecondary }}
-                >
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function DiagramPreview({
-  el,
-  theme,
-}: {
-  el: DiagramElement;
-  theme: DesignThemeTokens;
-}) {
-  return (
-    <div className="grid h-full w-full grid-cols-3 gap-4">
-      {el.nodes.map((node, idx) => (
-        <div
-          key={node.id}
-          className="flex flex-col justify-between p-5"
-          style={{
-            backgroundColor: theme.colors.surfaceBg,
-            borderRadius: theme.geometry.cardRadius,
-            border: `${theme.geometry.cardBorderWidth}px solid ${theme.colors.borderColor}`,
-          }}
-        >
-          <span
-            className="text-[13px] font-semibold"
-            style={{
-              color: theme.colors.accentPrimary,
-              fontFamily: theme.typography.monoFontFamily,
-            }}
-          >
-            {node.step || `0${idx + 1}`}
-          </span>
-          <div>
-            <div
-              className="text-[19px] font-semibold"
-              style={{
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.headingFontFamily,
-              }}
-            >
-              {node.title}
-            </div>
-            {node.description && (
-              <div
-                className="mt-1.5 text-[15px]"
-                style={{ color: theme.colors.textSecondary }}
-              >
-                {node.description}
-              </div>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function TextPreview({
+export function TextPreview({
   el,
   theme,
 }: {
@@ -544,7 +310,7 @@ function TextPreview({
               }}
             >
               <span
-                className="mt-1.5 inline-block shrink-0 font-semibold tabular-nums"
+                className="mt-1 inline-block shrink-0 font-semibold tabular-nums"
                 style={{ color: theme.colors.accentPrimary }}
               >
                 {el.listStyle === "numbered" ? `${idx + 1}.` : "•"}
@@ -558,16 +324,21 @@ function TextPreview({
   );
 }
 
-function renderSlideElement(el: SlideElement, theme: DesignThemeTokens) {
+export function renderSlideElementContent(
+  el: SlideElement,
+  theme: DesignThemeTokens
+) {
   switch (el.kind) {
     case "text":
       return <TextPreview el={el} theme={theme} />;
     case "chart":
-      return <VectorChartPreview el={el} theme={theme} />;
+      return <ChartElementRenderer el={el} theme={theme} />;
     case "table":
-      return <TablePreview el={el} theme={theme} />;
+      return <TableElementRenderer el={el} theme={theme} />;
     case "diagram":
-      return <DiagramPreview el={el} theme={theme} />;
+      return <DiagramElementRenderer el={el} theme={theme} />;
+    case "image":
+      return <ImageElementRenderer el={el} theme={theme} />;
     case "shape":
       return (
         <div
@@ -582,24 +353,6 @@ function renderSlideElement(el: SlideElement, theme: DesignThemeTokens) {
           }}
         />
       );
-    case "image":
-      return (
-        <div
-          className="relative h-full w-full overflow-hidden"
-          style={{
-            borderRadius: el.borderRadius,
-            backgroundColor: theme.colors.surfaceAltBg,
-          }}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={el.src}
-            alt={el.alt}
-            className="h-full w-full"
-            style={{ objectFit: el.objectFit }}
-          />
-        </div>
-      );
   }
 }
 
@@ -610,6 +363,9 @@ export function SlidePreviewSurface({
   totalSlides = 1,
   deckTitle,
   className = "",
+  interactive = false,
+  selectedElementId = null,
+  onSelectElement,
 }: SlidePreviewSurfaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState<number>(0.25);
@@ -634,7 +390,15 @@ export function SlidePreviewSurface({
   return (
     <div
       ref={containerRef}
-      className={`relative aspect-video w-full overflow-hidden select-none ${className}`}
+      onClick={() => {
+        if (interactive && onSelectElement) {
+          onSelectElement(null);
+        }
+      }}
+      className={cn(
+        "relative aspect-video w-full overflow-hidden select-none",
+        className
+      )}
       style={{
         backgroundColor: slide.backgroundOverride || theme.colors.canvasBg,
       }}
@@ -650,21 +414,34 @@ export function SlidePreviewSurface({
         {slide.layoutId !== "freeform" &&
           renderThemeChrome(theme, slide, slideIndex, totalSlides, deckTitle)}
 
-        {slide.elements.map((el) => (
-          <div
-            key={el.id}
-            className="absolute"
-            style={{
-              left: `${el.x}px`,
-              top: `${el.y}px`,
-              width: `${el.w}px`,
-              height: `${el.h}px`,
-              zIndex: el.zIndex ?? 1,
-            }}
-          >
-            {renderSlideElement(el, theme)}
-          </div>
-        ))}
+        {slide.elements.map((el) => {
+          const isSelected = interactive && selectedElementId === el.id;
+          return (
+            <div
+              key={el.id}
+              onClick={(e) => {
+                if (interactive && onSelectElement) {
+                  e.stopPropagation();
+                  onSelectElement(el.id);
+                }
+              }}
+              className={cn(
+                "absolute transition-shadow",
+                interactive && "cursor-pointer",
+                isSelected && "ring-3 ring-[#0B57D0]"
+              )}
+              style={{
+                left: `${el.x}px`,
+                top: `${el.y}px`,
+                width: `${el.w}px`,
+                height: `${el.h}px`,
+                zIndex: el.zIndex ?? 1,
+              }}
+            >
+              {renderSlideElementContent(el, theme)}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

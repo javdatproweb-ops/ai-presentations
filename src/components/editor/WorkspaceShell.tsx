@@ -12,6 +12,7 @@ import {
   Download,
   Loader2,
   Palette,
+  PanelRight,
   Plus,
   Save,
   Sparkles,
@@ -28,6 +29,7 @@ import { SlidePreviewSurface } from "@/components/slides/SlidePreviewSurface";
 import { ModelSelectorDropdown } from "@/components/ai/ModelSelectorDropdown";
 import { CustomStyleModal } from "@/components/themes/CustomStyleModal";
 import { GenerationWizardModal } from "@/components/dashboard/GenerationWizardModal";
+import { InspectorPanel } from "@/components/editor/InspectorPanel";
 import { cacheDeckLocally } from "@/lib/clientCache";
 import {
   consumePendingStreamJob,
@@ -56,11 +58,16 @@ export function WorkspaceShell({
   const [customThemes, setCustomThemes] =
     useState<DesignThemeTokens[]>(initialCustomThemes);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [selectedElementId, setSelectedElementId] = useState<string | null>(
+    null
+  );
+  const [showInspector, setShowInspector] = useState(true);
   const [isStyleModalOpen, setIsStyleModalOpen] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty">(
     "saved"
   );
+  const saveTimerRef = useRef<number | null>(null);
 
   // Потоковая SSE-генерация
   const [streamState, setStreamState] = useState<{
@@ -99,6 +106,14 @@ export function WorkspaceShell({
   useEffect(() => {
     void cacheDeckLocally(doc);
   }, [doc]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
 
   // Автозапуск SSE-потока, если проект только что создан через мастер генерации
   useEffect(() => {
@@ -222,6 +237,7 @@ export function WorkspaceShell({
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
@@ -253,6 +269,28 @@ export function WorkspaceShell({
     } catch {
       setSaveState("dirty");
     }
+  }
+
+  function schedulePersist(nextDoc: PresentationDocument) {
+    setSaveState("dirty");
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      void persistDocument(nextDoc);
+    }, 450);
+  }
+
+  function handleUpdateActiveSlide(updatedSlide: Slide) {
+    const nextDoc: PresentationDocument = {
+      ...doc,
+      slides: doc.slides.map((s, idx) =>
+        idx === safeIndex ? updatedSlide : s
+      ),
+      updatedAt: Date.now(),
+    };
+    setDoc(nextDoc);
+    schedulePersist(nextDoc);
   }
 
   function handleThemeChange(themeId: string) {
@@ -294,8 +332,8 @@ export function WorkspaceShell({
           content: "Ключевая мысль или аргумент",
           listStyle: "bullet",
           listItems: [
-            "Добавьте тезис или запустите AI-команду для наполнения слайда.",
-            "Все изменения автоматически сохраняются в локальной базе SQLite.",
+            "Переключите композицию в правой панели «Макеты (12)».",
+            "Добавьте график, таблицу, векторную схему или изображение.",
           ],
           x: 72,
           y: 180,
@@ -315,6 +353,7 @@ export function WorkspaceShell({
     };
     setDoc(updated);
     setActiveSlideIndex(updated.slides.length - 1);
+    setSelectedElementId(null);
     void persistDocument(updated);
   }
 
@@ -328,6 +367,7 @@ export function WorkspaceShell({
     };
     setDoc(updated);
     setActiveSlideIndex(Math.max(0, safeIndex - 1));
+    setSelectedElementId(null);
     void persistDocument(updated);
   }
 
@@ -374,12 +414,12 @@ export function WorkspaceShell({
               className="min-w-[140px] max-w-sm flex-1 truncate rounded-md border border-transparent px-2.5 py-1 text-[15px] font-semibold tracking-tight outline-none transition hover:border-[#E3E2DD] focus:border-[#141413] focus:bg-white"
             />
 
-            <span className="hidden items-center gap-1.5 text-[12px] text-[#5F5E5A] xl:inline-flex">
+            <span className="hidden items-center gap-1.5 text-[12px] text-[#5F5E5A] 2xl:inline-flex">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               {saveState === "saving"
                 ? "Сохранение..."
                 : saveState === "dirty"
-                ? "Есть несохранённые правки"
+                ? "Автосохранение..."
                 : "Сохранено локально"}
             </span>
           </div>
@@ -393,7 +433,7 @@ export function WorkspaceShell({
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141413] transition hover:border-[#141413]"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Новая генерация / Импорт</span>
+              <span className="hidden xl:inline">Генерация / Импорт</span>
             </button>
 
             <div className="flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-[#F6F6F4] px-2.5 py-1.5 text-[12px]">
@@ -402,7 +442,7 @@ export function WorkspaceShell({
                 aria-label="Стиль презентации"
                 value={doc.themeId}
                 onChange={(e) => handleThemeChange(e.target.value)}
-                className="max-w-[155px] bg-transparent font-medium text-[#141413] outline-none"
+                className="max-w-[145px] bg-transparent font-medium text-[#141413] outline-none"
               >
                 <optgroup label="Встроенные стили (5)">
                   {BUILTIN_THEMES.map((t) => (
@@ -434,6 +474,21 @@ export function WorkspaceShell({
 
             <button
               type="button"
+              onClick={() => setShowInspector((v) => !v)}
+              title="Показать или скрыть правую панель макетов и данных"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition",
+                showInspector
+                  ? "border-[#141413] bg-[#141413] text-white"
+                  : "border-[#E3E2DD] bg-white text-[#141413] hover:bg-[#F6F6F4]"
+              )}
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Инспектор</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void persistDocument(doc)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:bg-[#F6F6F4]"
             >
@@ -445,10 +500,9 @@ export function WorkspaceShell({
               type="button"
               onClick={handleDownloadJson}
               title="Скачать резервную JSON-копию"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#141413] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-zinc-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E2DD] bg-white px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[#F6F6F4]"
             >
               <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Копия JSON</span>
             </button>
           </div>
         </div>
@@ -501,10 +555,10 @@ export function WorkspaceShell({
         </AnimatePresence>
       </header>
 
-      {/* Рабочая область: лента слайдов + центральный холст 1280x720 */}
+      {/* Рабочая область: лента слайдов + центральный холст 1280x720 + правый инспектор макетов/данных */}
       <div className="flex flex-1 flex-col lg:flex-row">
-        {/* Левая лента слайдов с пружинной анимацией появления новых слайдов */}
-        <aside className="flex w-full shrink-0 flex-row gap-3 overflow-x-auto border-b border-[#E3E2DD] bg-white p-3 lg:w-64 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0">
+        {/* Левая лента слайдов */}
+        <aside className="flex w-full shrink-0 flex-row gap-3 overflow-x-auto border-b border-[#E3E2DD] bg-white p-3 lg:w-60 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0">
           <div className="hidden items-center justify-between px-1 pb-1 text-[12px] font-semibold text-[#5F5E5A] lg:flex">
             <span>Слайды ({doc.slides.length})</span>
             <button
@@ -531,7 +585,10 @@ export function WorkspaceShell({
                   damping: 28,
                 }}
                 type="button"
-                onClick={() => setActiveSlideIndex(idx)}
+                onClick={() => {
+                  setActiveSlideIndex(idx);
+                  setSelectedElementId(null);
+                }}
                 className={cn(
                   "group relative w-44 shrink-0 overflow-hidden rounded-lg border text-left transition lg:w-full",
                   isSelected
@@ -568,15 +625,15 @@ export function WorkspaceShell({
           </button>
         </aside>
 
-        {/* Центральный масштабируемый холст 16:9 с анимацией смены/появления слайда */}
-        <main className="flex flex-1 flex-col items-center justify-between p-4 sm:p-8">
+        {/* Центральный масштабируемый холст 16:9 */}
+        <main className="flex min-w-0 flex-1 flex-col items-center justify-between p-4 sm:p-6">
           <div className="flex w-full max-w-5xl flex-1 items-center justify-center">
             {activeSlide && (
               <motion.div
                 key={activeSlide.id}
-                initial={{ opacity: 0, y: 10, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.22 }}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18 }}
                 className="w-full overflow-hidden rounded-xl border border-[#D8D7D2] bg-white shadow-lg"
               >
                 <SlidePreviewSurface
@@ -585,6 +642,9 @@ export function WorkspaceShell({
                   slideIndex={safeIndex}
                   totalSlides={doc.slides.length}
                   deckTitle={doc.title}
+                  interactive
+                  selectedElementId={selectedElementId}
+                  onSelectElement={setSelectedElementId}
                 />
               </motion.div>
             )}
@@ -596,7 +656,10 @@ export function WorkspaceShell({
               <button
                 type="button"
                 disabled={safeIndex === 0}
-                onClick={() => setActiveSlideIndex((i) => Math.max(0, i - 1))}
+                onClick={() => {
+                  setActiveSlideIndex((i) => Math.max(0, i - 1));
+                  setSelectedElementId(null);
+                }}
                 className="rounded-md border border-[#E3E2DD] p-1.5 hover:bg-[#F6F6F4] disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -607,11 +670,12 @@ export function WorkspaceShell({
               <button
                 type="button"
                 disabled={safeIndex >= doc.slides.length - 1}
-                onClick={() =>
+                onClick={() => {
                   setActiveSlideIndex((i) =>
                     Math.min(doc.slides.length - 1, i + 1)
-                  )
-                }
+                  );
+                  setSelectedElementId(null);
+                }}
                 className="rounded-md border border-[#E3E2DD] p-1.5 hover:bg-[#F6F6F4] disabled:opacity-40"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -619,7 +683,9 @@ export function WorkspaceShell({
             </div>
 
             <div className="flex items-center gap-3 text-[12px] text-[#5F5E5A]">
-              <span>Активный стиль: {activeTheme.name}</span>
+              <span>Макет: {activeSlide?.layoutId}</span>
+              <span>•</span>
+              <span>Стиль: {activeTheme.name}</span>
               {doc.slides.length > 1 && (
                 <button
                   type="button"
@@ -633,6 +699,18 @@ export function WorkspaceShell({
             </div>
           </div>
         </main>
+
+        {/* Правая панель инспектора: галерея 12 макетов + редактор данных диаграмм, таблиц, схем и картинок */}
+        {showInspector && activeSlide && (
+          <InspectorPanel
+            slide={activeSlide}
+            slideIndex={safeIndex}
+            theme={activeTheme}
+            selectedElementId={selectedElementId}
+            onSelectElement={setSelectedElementId}
+            onUpdateSlide={handleUpdateActiveSlide}
+          />
+        )}
       </div>
 
       {/* Мастер потоковой генерации / импорта */}
